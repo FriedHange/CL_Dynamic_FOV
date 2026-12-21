@@ -1,11 +1,9 @@
 # Build artifacts
 build/
 out/
-release/
 .vs/
 
 # Compiled binaries and debug symbols
-*.dll
 *.lib
 *.exp
 *.pdb
