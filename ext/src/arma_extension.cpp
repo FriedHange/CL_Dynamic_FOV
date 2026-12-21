@@ -158,7 +158,7 @@ __declspec(dllexport) int __cdecl RVExtensionArgs(char* output,
         bool unlockHV = false;
         float vFovOverrideDeg = 60.0f;
         int adsMode = 0;
-        float adsOffsetDeg = 10.0f;
+        float adsOffsetDeg = -10.0f;
         float adsFixedFovDeg = 70.0f;
         bool disableRmbZoom = false;
         float lerpMs = 150.0f;

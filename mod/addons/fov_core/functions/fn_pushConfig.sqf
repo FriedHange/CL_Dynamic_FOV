@@ -7,7 +7,7 @@ private _args = [
     missionNamespace getVariable ["DFOV_unlockHV", false],
     missionNamespace getVariable ["DFOV_vFov", 60],
     missionNamespace getVariable ["DFOV_adsMode", 0],
-    missionNamespace getVariable ["DFOV_adsOffsetDeg", 10],
+    missionNamespace getVariable ["DFOV_adsFovOffset", -10],
     missionNamespace getVariable ["DFOV_adsFixedFov", 70],
     missionNamespace getVariable ["DFOV_disableRmbZoom", false],
     missionNamespace getVariable ["DFOV_lerpMs", 150],

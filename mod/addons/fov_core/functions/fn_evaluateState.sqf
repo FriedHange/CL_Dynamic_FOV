@@ -130,8 +130,8 @@ if (_inUav) then {
     };
 };
 
-// Mode detection: 0 = HIPFIRE, 1 = ADS_3D (1x sights / iron sights / 1x lens-PIP), 2 = ADS_2D (0ms vanilla snap).
-// Strict rule: vehicle/UAV optics always snap to ADS_2D; infantry optics with useModelOptics == 1 OR opticsZoomInit < 0.35 snap to ADS_2D.
+// Mode detection: 0 = HIPFIRE, 1 = ADS_3D (iron sights / non-magnifying 1x sights), 2 = ADS_2D (0ms vanilla snap).
+// Strict rule: vehicle/UAV optics always snap to ADS_2D; infantry optics with useModelOptics == 1 OR opticsZoomInit < 0.65 snap to ADS_2D.
 private _mode = 0;
 if (!_bypass && {_inOptics}) then {
     private _use2D = false;
@@ -201,12 +201,17 @@ if (!_bypass && {_inOptics}) then {
 
                 private _useModel = getNumber (_active >> "useModelOptics");
                 private _zoomInit = getNumber (_active >> "opticsZoomInit");
-                if (_useModel isEqualTo 1 || {_zoomInit > 0 && {_zoomInit < 0.35}}) then {
+                if (_useModel isEqualTo 1 || {_zoomInit > 0 && {_zoomInit < 0.65}}) then {
                     _use2D = true;
                 };
             };
         } else {
-            if (_liveFov > 0 && {_liveFov < 0.35}) then {
+            private _wepCfg = configFile >> "CfgWeapons" >> _weapon;
+            private _wepOptModel = getText (_wepCfg >> "modelOptics");
+            private _wepZoomInit = getNumber (_wepCfg >> "opticsZoomInit");
+            if ((_wepOptModel isNotEqualTo "" && {_wepOptModel isNotEqualTo "-"} && {_wepOptModel isNotEqualTo "\A3\weapons_f\reticle\optics_empty"})
+                || {_wepZoomInit > 0 && {_wepZoomInit < 0.65}}
+                || {_wepZoomInit <= 0 && {_liveFov > 0} && {_liveFov < 0.65}}) then {
                 _use2D = true;
             };
         };

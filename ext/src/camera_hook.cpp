@@ -408,8 +408,8 @@ void __fastcall detourCameraSetPerspective(void* camera,
 
             switch (adsMode) {
                 case AdsMode::Affected: {
-                    const float adsHFovDeg =
-                        std::clamp(profileHFovDeg - adsOffsetDeg, kMinEffectiveHFovDeg, profileHFovDeg);
+                    const float adsHFovDeg = std::clamp(
+                        profileHFovDeg + adsOffsetDeg, kMinEffectiveHFovDeg, kMaxEffectiveHFovDeg);
                     targetH = degToFrustumTan(adsHFovDeg);
                     targetV = unlockHV ? (degToFrustumTan(vFovOverrideDeg) * (targetH / hipBaseTanH))
                                        : (targetH / aspect);
@@ -422,7 +422,7 @@ void __fastcall detourCameraSetPerspective(void* camera,
                 }
                 case AdsMode::Independent: {
                     const float adsHFovDeg =
-                        std::clamp(adsFixedFovDeg, kMinEffectiveHFovDeg, kMaxBaseHFovDeg);
+                        std::clamp(adsFixedFovDeg, kMinEffectiveHFovDeg, kMaxAdsFixedFovDeg);
                     targetH = degToFrustumTan(adsHFovDeg);
                     targetV = unlockHV ? (degToFrustumTan(vFovOverrideDeg) * (targetH / hipBaseTanH))
                                        : (targetH / aspect);

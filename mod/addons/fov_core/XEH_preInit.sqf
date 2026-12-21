@@ -226,11 +226,11 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
 [
     "DFOV_adsMode",
     "LIST",
-    ["1x Sight Aiming Mode", "Applies to iron sights, red dots, and true 1x peripheral PIP optics. Zoom In From Hipfire subtracts 1x Sight Zoom-In Offset from active hipfire FOV. Fixed Aiming FOV uses Fixed 1x Sight FOV regardless of hipfire. Vanilla Engine FOV restores engine FOV. Magnified and vehicle scopes always snap to vanilla FOV."],
+    ["1x Sight Aiming Mode", "Only applies to iron sights and non-magnifying 1x sights that do not adjust FOV in ADS. Adjust From Hipfire adds or subtracts 1x Sight FOV Offset from active hipfire FOV. Fixed Aiming FOV uses Fixed 1x Sight FOV regardless of hipfire. Vanilla Engine FOV restores engine FOV. Any sight that adjusts or magnifies FOV in ADS always snaps to vanilla FOV."],
     _catAds,
     [
         [0, 1, 2],
-        ["Zoom In From Hipfire", "Fixed Aiming FOV", "Vanilla Engine FOV"],
+        ["Adjust From Hipfire", "Fixed Aiming FOV", "Vanilla Engine FOV"],
         0
     ],
     0,
@@ -238,11 +238,11 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
 ] call CBA_fnc_addSetting;
 
 [
-    "DFOV_adsOffsetDeg",
+    "DFOV_adsFovOffset",
     "SLIDER",
-    ["1x Sight Zoom-In Offset", "Degrees subtracted from active hipfire FOV when 1x Sight Aiming Mode is set to Zoom In From Hipfire. Range is 0 to 25 degrees. Default is 10."],
+    ["1x Sight FOV Offset", "Degrees added to or subtracted from active hipfire FOV when 1x Sight Aiming Mode is set to Adjust From Hipfire. Negative values lessen FOV, 0 matches hipfire, positive values add FOV. Range is -30 to 30 degrees. Default is -10. Only applies to iron sights and sights that do not adjust FOV in ADS."],
     _catAds,
-    [0, 25, 10, 0],
+    [-30, 30, -10, 0],
     0,
     _onSettingChanged
 ] call CBA_fnc_addSetting;
@@ -250,9 +250,9 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
 [
     "DFOV_adsFixedFov",
     "SLIDER",
-    ["Fixed 1x Sight FOV", "Constant horizontal FOV in degrees used when 1x Sight Aiming Mode is set to Fixed Aiming FOV. Range is 50 to 100 degrees. Default is 70."],
+    ["Fixed 1x Sight FOV", "Constant horizontal FOV in degrees used when 1x Sight Aiming Mode is set to Fixed Aiming FOV. Range is 50 to 135 degrees. Default is 70. Only applies to iron sights and sights that do not adjust FOV in ADS."],
     _catAds,
-    [50, 100, 70, 0],
+    [50, 135, 70, 0],
     0,
     _onSettingChanged
 ] call CBA_fnc_addSetting;
