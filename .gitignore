@@ -1,0 +1,17 @@
+# Build artifacts
+build/
+out/
+release/
+.vs/
+
+# Compiled binaries and debug symbols
+*.dll
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.obj
+*.pbo
+
+# Local runtime signature override
+dynamic_fov_sigs.ini

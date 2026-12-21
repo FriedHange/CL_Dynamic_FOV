@@ -1,0 +1,24 @@
+if (!hasInterface) exitWith {};
+if (!(missionNamespace getVariable ["DFOV_dllReady", false])) exitWith {};
+
+private _args = [
+    missionNamespace getVariable ["DFOV_enabled", true],
+    missionNamespace getVariable ["DFOV_hFov", 90],
+    missionNamespace getVariable ["DFOV_unlockHV", false],
+    missionNamespace getVariable ["DFOV_vFov", 60],
+    missionNamespace getVariable ["DFOV_adsMode", 0],
+    missionNamespace getVariable ["DFOV_adsOffsetDeg", 10],
+    missionNamespace getVariable ["DFOV_adsFixedFov", 70],
+    missionNamespace getVariable ["DFOV_disableRmbZoom", false],
+    missionNamespace getVariable ["DFOV_lerpMs", 150],
+    missionNamespace getVariable ["DFOV_dynamicLerpMs", 250],
+    missionNamespace getVariable ["DFOV_disableMirrors", false],
+    missionNamespace getVariable ["DFOV_overrideMirrorDist", false],
+    missionNamespace getVariable ["DFOV_mirrorViewDist", 250],
+    missionNamespace getVariable ["DFOV_overrideVehPipFov", false],
+    missionNamespace getVariable ["DFOV_pipFovMirror", 75],
+    missionNamespace getVariable ["DFOV_pipFovGround", 75],
+    missionNamespace getVariable ["DFOV_pipFovAir", 75]
+];
+
+"dynamic_fov" callExtension ["set_config", _args];
