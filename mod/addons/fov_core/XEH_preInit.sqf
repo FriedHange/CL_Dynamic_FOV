@@ -154,11 +154,15 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
 ] call CBA_fnc_addSetting;
 
 [
-    "DFOV_disableMirrors",
-    "CHECKBOX",
-    ["Disable Vehicle Mirrors", "Skips rendering vehicle rear-view and side mirrors to save FPS. Targeting pods, camera feeds, and cockpit displays remain active."],
+    "DFOV_vehiclePipMode",
+    "LIST",
+    ["Vehicle Mirrors & PiP Rendering", "Choose which vehicle PiP feeds render. All Vehicle PiP Enabled keeps everything on. Disable Mirrors Only skips vehicle side and rear-view mirrors to save FPS while keeping tank, APC, and aircraft camera screens active. Disable All Vehicle PiP skips all vehicle mirrors and cockpit screens for maximum FPS while keeping infantry weapon PiP scopes active. Newly entered vehicles show blank skipped feeds while already-rendered feeds freeze until exit or reload."],
     _catPip,
-    false,
+    [
+        [0, 1, 2],
+        ["All Vehicle PiP Enabled", "Disable Mirrors Only", "Disable All Vehicle PiP"],
+        0
+    ],
     0,
     _onSettingChanged
 ] call CBA_fnc_addSetting;
@@ -270,9 +274,9 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
 [
     "DFOV_sprintKick",
     "SLIDER",
-    ["Sprint & Driving Speed FOV Boost", "Extra horizontal FOV in degrees added while sprinting on foot or driving ground vehicles at speed. Range is 0 to 15 degrees. Set to 0 to disable."],
+    ["Sprint & Driving Speed FOV Boost", "Extra horizontal FOV in degrees added while sprinting on foot or driving ground vehicles at speed. Range is 0 to 35 degrees. Set to 0 to disable."],
     _catDynamic,
-    [0, 15, 0, 0],
+    [0, 35, 0, 0],
     0,
     _onSettingChanged
 ] call CBA_fnc_addSetting;
@@ -280,9 +284,9 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
 [
     "DFOV_freelookBoost",
     "SLIDER",
-    ["Freelook FOV Boost", "Extra horizontal FOV in degrees added while holding Alt to freelook. Range is 0 to 15 degrees. Set to 0 to disable."],
+    ["Freelook FOV Boost", "Extra horizontal FOV in degrees added while holding Alt to freelook. Range is 0 to 35 degrees. Set to 0 to disable."],
     _catDynamic,
-    [0, 15, 0, 0],
+    [0, 35, 0, 0],
     0,
     _onSettingChanged
 ] call CBA_fnc_addSetting;

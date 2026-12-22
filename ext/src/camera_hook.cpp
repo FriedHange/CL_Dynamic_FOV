@@ -64,6 +64,8 @@ void* g_canRenderPiPHookTarget = nullptr;
 // Thread-local camera pass tracking: 0 = outside/other, 1 = main, 2 = pip.
 thread_local int g_cameraPass = 0;
 thread_local bool g_lastPiPIsMirror = false;
+thread_local void* g_savedPipDistWorld = nullptr;
+thread_local float g_savedPipDistValue = 0.0f;
 
 // Accessed only on the engine's main/render thread inside the detour.
 bool g_hasLerpState = false;
@@ -96,6 +98,8 @@ float dampValue(float current, float target, float dtMs, float lerpMs) noexcept 
     return current + (target - current) * std::clamp(alpha, 0.0f, 1.0f);
 }
 
+constexpr std::size_t kWorldPipViewDistOffset = 0x175C;
+
 bool tryReadPipTargetName(const void* pipEntry,
                           char* outBuf,
                           std::size_t outCap,
@@ -118,9 +122,10 @@ bool tryReadPipTargetName(const void* pipEntry,
         if (rstr == nullptr) {
             return false;
         }
-        const std::uint64_t rawLen = *reinterpret_cast<const std::uint64_t*>(rstr + 0x08);
+        // RStringData stores null-terminated chars at +0x10; +0x08 is not read by
+        // EngineDD11::FindRenderTarget (0x141A1EE51) or RStringBank::FindOrAdd (0x140148C8D).
         const char* chars = reinterpret_cast<const char*>(rstr + 0x10);
-        const std::size_t limit = std::min<std::size_t>(static_cast<std::size_t>(rawLen), outCap - 1);
+        const std::size_t limit = outCap - 1;
         std::size_t len = 0;
         for (; len < limit; ++len) {
             const char ch = chars[len];
@@ -138,6 +143,47 @@ bool tryReadPipTargetName(const void* pipEntry,
     }
 }
 
+bool trySwapWorldPipViewDist(void* world, float newDist, float& outOrig) noexcept {
+    if (world == nullptr) {
+        return false;
+    }
+    __try {
+        auto* distPtr = reinterpret_cast<float*>(
+            reinterpret_cast<std::uint8_t*>(world) + kWorldPipViewDistOffset);
+        const float orig = *distPtr;
+        if (!std::isfinite(orig) || orig <= newDist) {
+            return false;
+        }
+        outOrig = orig;
+        *distPtr = newDist;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool tryWriteWorldPipViewDist(void* world, float value) noexcept {
+    if (world == nullptr) {
+        return false;
+    }
+    __try {
+        auto* distPtr = reinterpret_cast<float*>(
+            reinterpret_cast<std::uint8_t*>(world) + kWorldPipViewDistOffset);
+        *distPtr = value;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void restoreSavedWorldPipViewDist() noexcept {
+    if (g_savedPipDistWorld != nullptr) {
+        (void)tryWriteWorldPipViewDist(g_savedPipDistWorld, g_savedPipDistValue);
+        g_savedPipDistWorld = nullptr;
+        g_savedPipDistValue = 0.0f;
+    }
+}
+
 float __fastcall detourWorldUpdateCamera(void* world,
                                          void* engine,
                                          float deltaT,
@@ -145,6 +191,11 @@ float __fastcall detourWorldUpdateCamera(void* world,
                                          bool isPiP) {
     if (g_originalWorldUpdateCamera == nullptr) {
         return 0.0f;
+    }
+    if (isPiP) {
+        // Scene::SetVisibility (0x1415717D0) already consumed World::pipViewDistance
+        // before calling World::UpdateCamera(..., isPiP = true); restore immediately.
+        restoreSavedWorldPipViewDist();
     }
     const int prevPass = g_cameraPass;
     g_cameraPass = isPiP ? 2 : 1;
@@ -158,23 +209,58 @@ bool __fastcall detourWorldCanRenderPiP(void* world, void* mainCam, void* pipEnt
         return false;
     }
 
+    restoreSavedWorldPipViewDist();
+
     auto& state = getFovState();
     char nameBuf[128]{};
     std::size_t nameLen = 0;
     const bool hasName = tryReadPipTargetName(pipEntry, nameBuf, sizeof(nameBuf), nameLen);
+    if (hasName) {
+        state.setLastPipName(std::string_view(nameBuf, nameLen));
+    }
     const bool isMirror =
         hasName && state.isMirrorTargetName(std::string_view(nameBuf, nameLen));
 
-    if (isMirror && state.enabled.load(std::memory_order_acquire) &&
-        !state.safetyBypass.load(std::memory_order_acquire) &&
-        state.disableMirrors.load(std::memory_order_relaxed)) {
-        g_lastPiPIsMirror = false;
-        return false;
+    const bool enabled = state.enabled.load(std::memory_order_acquire);
+    const bool bypass = state.safetyBypass.load(std::memory_order_acquire);
+    const auto pipMode =
+        static_cast<VehiclePipMode>(state.vehiclePipMode.load(std::memory_order_relaxed));
+    const auto vehKind =
+        static_cast<VehicleKind>(state.vehicleKind.load(std::memory_order_relaxed));
+
+    if (enabled && !bypass) {
+        if (pipMode == VehiclePipMode::DisableAllVehiclePip && vehKind != VehicleKind::None) {
+            state.lastPipIsMirror.store(isMirror, std::memory_order_relaxed);
+            if (isMirror) {
+                state.mirrorPassCount.fetch_add(1u, std::memory_order_relaxed);
+            }
+            g_lastPiPIsMirror = false;
+            return false;
+        }
+        if (pipMode == VehiclePipMode::DisableMirrors && isMirror) {
+            state.mirrorPassCount.fetch_add(1u, std::memory_order_relaxed);
+            state.lastPipIsMirror.store(true, std::memory_order_relaxed);
+            g_lastPiPIsMirror = false;
+            return false;
+        }
     }
 
     const bool allowed = g_originalWorldCanRenderPiP(world, mainCam, pipEntry);
     if (allowed) {
         g_lastPiPIsMirror = isMirror;
+        state.lastPipIsMirror.store(isMirror, std::memory_order_relaxed);
+        if (isMirror) {
+            state.mirrorPassCount.fetch_add(1u, std::memory_order_relaxed);
+            if (world != nullptr && enabled && !bypass &&
+                state.overrideMirrorDist.load(std::memory_order_relaxed)) {
+                const float mirrorDist = state.mirrorViewDist.load(std::memory_order_relaxed);
+                float origDist = 0.0f;
+                if (trySwapWorldPipViewDist(world, mirrorDist, origDist)) {
+                    g_savedPipDistWorld = world;
+                    g_savedPipDistValue = origDist;
+                }
+            }
+        }
     }
     return allowed;
 }
@@ -204,6 +290,9 @@ void __fastcall detourCameraSetPerspective(void* camera,
             return;
         }
         if (g_cameraPass == 2) {
+            state.pipPassCount.fetch_add(1u, std::memory_order_relaxed);
+            state.lastPipEngH.store(cLeft, std::memory_order_relaxed);
+
             const bool validPip = std::isfinite(cLeft) && std::isfinite(cTop) &&
                                   cLeft >= kMinSafeEngineFov && cLeft <= kMaxSafeEngineFov &&
                                   cTop >= kMinSafeEngineFov && cTop <= kMaxSafeEngineFov;
@@ -228,25 +317,29 @@ void __fastcall detourCameraSetPerspective(void* camera,
                 if (state.overrideVehPipFov.load(std::memory_order_relaxed)) {
                     const auto vehKind =
                         static_cast<VehicleKind>(state.vehicleKind.load(std::memory_order_relaxed));
-                    if (vehKind != VehicleKind::None && cLeft >= kMinUnzoomedPipTan) {
-                        float pipFovDeg = 75.0f;
+                    if (vehKind != VehicleKind::None) {
                         if (g_lastPiPIsMirror) {
-                            pipFovDeg = state.pipFovMirrorDeg.load(std::memory_order_relaxed);
-                        } else if (vehKind == VehicleKind::Air) {
-                            pipFovDeg = state.pipFovAirDeg.load(std::memory_order_relaxed);
-                        } else {
-                            pipFovDeg = state.pipFovGroundDeg.load(std::memory_order_relaxed);
+                            const float aspect = cLeft / cTop;
+                            outLeft = degToFrustumTan(
+                                state.pipFovMirrorDeg.load(std::memory_order_relaxed));
+                            outTop = outLeft / aspect;
+                        } else if (cLeft >= kMinUnzoomedPipTan) {
+                            const float pipFovDeg = (vehKind == VehicleKind::Air)
+                                                        ? state.pipFovAirDeg.load(std::memory_order_relaxed)
+                                                        : state.pipFovGroundDeg.load(std::memory_order_relaxed);
+                            const float aspect = cLeft / cTop;
+                            outLeft = degToFrustumTan(pipFovDeg);
+                            outTop = outLeft / aspect;
                         }
-                        const float aspect = cLeft / cTop;
-                        outLeft = degToFrustumTan(pipFovDeg);
-                        outTop = outLeft / aspect;
                     }
                 }
 
+                state.lastPipOutH.store(outLeft, std::memory_order_relaxed);
                 g_originalCameraSetPerspective(
                     camera, cNear, outFar, outLeft, outTop, outFarSec, outFarFog, outFarClip, offsetX, offsetY);
                 return;
             }
+            state.lastPipOutH.store(cLeft, std::memory_order_relaxed);
             g_originalCameraSetPerspective(
                 camera, cNear, cFar, cLeft, cTop, cFarSec, cFarFog, cFarClip, offsetX, offsetY);
             return;

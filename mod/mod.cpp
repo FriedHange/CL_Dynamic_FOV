@@ -1,0 +1,9 @@
+name = "CL Dynamic FOV";
+author = "Carl L";
+description = "HUD-safe Dynamic Field of View for Arma 3 with native x64 camera frustum hook, decoupled sprint and freelook smoothing, and vehicle mirror and PiP controls.";
+overview = "Adjust horizontal and vertical FOV live via CBA Addon Options without stretching the 2D HUD. Supports independent 1x sight aiming FOV, right-click zoom lock, per-vehicle FOV profiles, and vehicle mirror/PiP FPS controls.";
+tooltip = "CL Dynamic FOV";
+tooltipOwned = "CL Dynamic FOV";
+overviewText = "CL Dynamic FOV - Real-time HUD-safe FOV and Vehicle PiP Controls";
+hideName = 0;
+hidePicture = 0;

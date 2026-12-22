@@ -1,13 +1,12 @@
-# Arma 3 Dynamic FOV
+# Arma 3 Dynamic FOV (`@CL_Dynamic_FOV`)
 
-Dual-edition HUD-safe Field of View mod for Arma 3.
+HUD-safe Field of View mod for Arma 3 using a native x64 `callExtension` DLL.
 
-## Editions
+## Overview
 
-- **`@DynamicFOV_SP`** (Singleplayer / Non-BattlEye): Contains `addons/fov_core.pbo` and `dynamic_fov_x64.dll`. Hooks `Arma3_x64.exe`'s CPU-side camera frustum update via MinHook + AOB pattern scan. Controlled live via CBA_A3 Addon Options and keybinds.
-- **`@DynamicFOV_MP`** (Multiplayer / BattlEye-Safe): Contains only `addons/fov_lite_config.pbo` with **no `.dll` files**. Overrides `ViewPilot` zoom limits (`initFov`, `minFov`, `maxFov`) on infantry and base vehicle classes.
+- **`@CL_Dynamic_FOV`**: Contains `addons/fov_core.pbo` and `dynamic_fov_x64.dll`. Hooks `Arma3_x64.exe`'s CPU-side camera frustum update via MinHook + AOB pattern scan. Controlled live via CBA_A3 Addon Options and keybinds.
 
-Neither edition modifies `.Arma3Profile` (`fovTop`/`fovLeft`) or UI `safeZone` globals.
+Does not modify `.Arma3Profile` (`fovTop`/`fovLeft`) or UI `safeZone` globals.
 
 ## Prerequisites
 
@@ -21,10 +20,10 @@ Neither edition modifies `.Arma3Profile` (`fovTop`/`fovLeft`) or UI `safeZone` g
 ## Build
 
 ```powershell
-# Build both DLL and PBO releases
+# Build both DLL and PBO release
 powershell -ExecutionPolicy Bypass -File tools/build_releases.ps1
 
-# Pack PBOs only
+# Pack PBO only
 powershell -ExecutionPolicy Bypass -File tools/build_releases.ps1 -SkipDll
 
 # Build DLL only
@@ -32,25 +31,27 @@ powershell -ExecutionPolicy Bypass -File tools/build_releases.ps1 -SkipPbo
 ```
 
 Outputs:
-- `release/@DynamicFOV_SP/addons/fov_core.pbo`
-- `release/@DynamicFOV_SP/dynamic_fov_x64.dll`
-- `release/@DynamicFOV_MP/addons/fov_lite_config.pbo` (verified zero `.dll` files)
+- `P:\mods\@CL_Dynamic_FOV\addons\fov_core.pbo`
+- `P:\mods\@CL_Dynamic_FOV\dynamic_fov_x64.dll`
+- `P:\mods\@CL_Dynamic_FOV\mod.cpp`
+
+## Mikero `pboProject` Crunching
+
+The addon uses prefix `fov_core` (`P:\fov_core` junction pointing to `mod\addons\fov_core`) and lowercase `requiredAddons[] = {"cba_main"};` so Mikero `pboProject` can crunch `P:\fov_core` directly into `P:\mods\@CL_Dynamic_FOV`.
 
 ## Runtime Signature Override (`dynamic_fov_sigs.ini`)
 
-Place an optional `dynamic_fov_sigs.ini` next to `dynamic_fov_x64.dll` to test AOB patterns and offsets without recompiling:
+Place an optional `dynamic_fov_sigs.ini` next to `dynamic_fov_x64.dll` to override AOB patterns and offsets without recompiling:
 
 ```ini
 [CameraFrustum]
 pattern=48 89 5C 24 ? 57 48 83 EC 20
 mask=
 hook_offset=0
-offset_fov_h=0
-offset_fov_v=0
+offset_fov_h=0x1C4
+offset_fov_v=0x1C8
 ```
-
-Leave `pattern` unset (or equal to `TODO_FILL_AOB_SIGNATURE`) to keep the extension in safe passive mode (`OK:1.0.0:SIG_NOT_FOUND`).
 
 ## Current Status
 
-`ext/include/signatures.hpp` currently contains placeholder AOB signatures pending Cheat Engine + Ghidra memory discovery.
+`ext/include/signatures.hpp` contains verified AOB signatures for `Camera::SetPerspective`, `GScene`, `World::UpdateCamera`, and `World::CanRenderPiP`.

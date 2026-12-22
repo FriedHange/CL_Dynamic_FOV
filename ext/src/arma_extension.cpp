@@ -163,7 +163,7 @@ __declspec(dllexport) int __cdecl RVExtensionArgs(char* output,
         bool disableRmbZoom = false;
         float lerpMs = 150.0f;
         float dynamicLerpMs = 250.0f;
-        bool disableMirrors = false;
+        int vehiclePipMode = 0;
         bool overrideMirrorDist = false;
         float mirrorViewDist = 250.0f;
         bool overrideVehPipFov = false;
@@ -171,12 +171,26 @@ __declspec(dllexport) int __cdecl RVExtensionArgs(char* output,
         float pipFovGroundDeg = 75.0f;
         float pipFovAirDeg = 75.0f;
 
+        auto parsePipModeArg = [](const char* raw, int& outMode) noexcept -> bool {
+            int intVal = 0;
+            if (parseIntArg(raw, intVal) && intVal >= 0 && intVal <= 2) {
+                outMode = intVal;
+                return true;
+            }
+            bool boolVal = false;
+            if (parseBoolArg(raw, boolVal)) {
+                outMode = boolVal ? 1 : 0;
+                return true;
+            }
+            return false;
+        };
+
         if (!parseBoolArg(argv[0], enabled) || !parseFloatArg(argv[1], baseHFovDeg) ||
             !parseBoolArg(argv[2], unlockHV) || !parseFloatArg(argv[3], vFovOverrideDeg) ||
             !parseIntArg(argv[4], adsMode) || adsMode < 0 || adsMode > 2 ||
             !parseFloatArg(argv[5], adsOffsetDeg) || !parseFloatArg(argv[6], adsFixedFovDeg) ||
             !parseBoolArg(argv[7], disableRmbZoom) || !parseFloatArg(argv[8], lerpMs) ||
-            !parseFloatArg(argv[9], dynamicLerpMs) || !parseBoolArg(argv[10], disableMirrors) ||
+            !parseFloatArg(argv[9], dynamicLerpMs) || !parsePipModeArg(argv[10], vehiclePipMode) ||
             !parseBoolArg(argv[11], overrideMirrorDist) ||
             !parseFloatArg(argv[12], mirrorViewDist) ||
             !parseBoolArg(argv[13], overrideVehPipFov) ||
@@ -207,7 +221,7 @@ __declspec(dllexport) int __cdecl RVExtensionArgs(char* output,
         state.dynamicLerpMs.store(
             std::clamp(dynamicLerpMs, dfov::kMinDynamicLerpMs, dfov::kMaxDynamicLerpMs),
             std::memory_order_relaxed);
-        state.disableMirrors.store(disableMirrors, std::memory_order_relaxed);
+        state.vehiclePipMode.store(vehiclePipMode, std::memory_order_relaxed);
         state.overrideMirrorDist.store(overrideMirrorDist, std::memory_order_relaxed);
         state.mirrorViewDist.store(
             std::clamp(mirrorViewDist, dfov::kMinMirrorViewDist, dfov::kMaxMirrorViewDist),
@@ -315,6 +329,37 @@ __declspec(dllexport) int __cdecl RVExtensionArgs(char* output,
             writeOutput(output, outputSize, std::string_view(buf, static_cast<std::size_t>(len)));
         } else {
             writeOutput(output, outputSize, "0.0000,0.0000,0.0000,0.0000,0,0,0,0,0");
+        }
+        return 0;
+    }
+
+    if (cmd == "get_pip_debug") {
+        char lastName[128]{};
+        char mirrorCsv[dfov::FovState::kMirrorBufSize]{};
+        state.copyLastPipName(lastName, sizeof(lastName));
+        state.copyMirrorList(mirrorCsv, sizeof(mirrorCsv));
+
+        const int isMirror = state.lastPipIsMirror.load(std::memory_order_relaxed) ? 1 : 0;
+        const float engH = state.lastPipEngH.load(std::memory_order_relaxed);
+        const float outH = state.lastPipOutH.load(std::memory_order_relaxed);
+        const std::uint32_t pipCount = state.pipPassCount.load(std::memory_order_relaxed);
+        const std::uint32_t mirrorCount = state.mirrorPassCount.load(std::memory_order_relaxed);
+
+        char buf[768]{};
+        const int len = std::snprintf(buf,
+                                      sizeof(buf),
+                                      "%s,%d,%.4f,%.4f,%u,%u,%s",
+                                      lastName,
+                                      isMirror,
+                                      engH,
+                                      outH,
+                                      pipCount,
+                                      mirrorCount,
+                                      mirrorCsv);
+        if (len > 0) {
+            writeOutput(output, outputSize, std::string_view(buf, static_cast<std::size_t>(len)));
+        } else {
+            writeOutput(output, outputSize, ",0,0.0000,0.0000,0,0,");
         }
         return 0;
     }

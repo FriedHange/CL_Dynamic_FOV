@@ -12,7 +12,7 @@ private _args = [
     missionNamespace getVariable ["DFOV_disableRmbZoom", false],
     missionNamespace getVariable ["DFOV_lerpMs", 150],
     missionNamespace getVariable ["DFOV_dynamicLerpMs", 250],
-    missionNamespace getVariable ["DFOV_disableMirrors", false],
+    missionNamespace getVariable ["DFOV_vehiclePipMode", 0],
     missionNamespace getVariable ["DFOV_overrideMirrorDist", false],
     missionNamespace getVariable ["DFOV_mirrorViewDist", 250],
     missionNamespace getVariable ["DFOV_overrideVehPipFov", false],

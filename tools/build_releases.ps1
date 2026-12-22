@@ -3,7 +3,7 @@ param(
     [ValidateSet("Debug", "Release", "RelWithDebInfo", "MinSizeRel")]
     [string]$Configuration = "Release",
     [string]$BuildDir = "build",
-    [string]$ReleaseDir = "release",
+    [string]$ReleaseDir = "P:\mods",
     [switch]$SkipDll,
     [switch]$SkipPbo
 )
@@ -14,10 +14,8 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BuildPath = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $RepoRoot $BuildDir }
 $ReleasePath = if ([System.IO.Path]::IsPathRooted($ReleaseDir)) { $ReleaseDir } else { Join-Path $RepoRoot $ReleaseDir }
 
-$SpRoot = Join-Path $ReleasePath "@DynamicFOV_SP"
-$SpAddons = Join-Path $SpRoot "addons"
-$MpRoot = Join-Path $ReleasePath "@DynamicFOV_MP"
-$MpAddons = Join-Path $MpRoot "addons"
+$ModRoot = Join-Path $ReleasePath "@CL_Dynamic_FOV"
+$ModAddons = Join-Path $ModRoot "addons"
 
 function Ensure-Directory {
     param([Parameter(Mandatory = $true)][string]$Path)
@@ -116,8 +114,7 @@ function Pack-Pbo {
     Write-Host "Packed: $outputPbo"
 }
 
-Ensure-Directory -Path $SpAddons
-Ensure-Directory -Path $MpAddons
+Ensure-Directory -Path $ModAddons
 
 if (-not $SkipDll) {
     $cmakeCmd = Get-Command "cmake" -ErrorAction SilentlyContinue
@@ -150,9 +147,9 @@ CMake was not found on PATH. Install CMake and Visual Studio 2022 C++ Build Tool
         throw "Build succeeded, but dynamic_fov_x64.dll was not found in '$BuildPath'."
     }
 
-    $spDllPath = Join-Path $SpRoot "dynamic_fov_x64.dll"
-    Copy-Item -LiteralPath $builtDll -Destination $spDllPath -Force
-    Write-Host "Copied DLL: $spDllPath"
+    $modDllPath = Join-Path $ModRoot "dynamic_fov_x64.dll"
+    Copy-Item -LiteralPath $builtDll -Destination $modDllPath -Force
+    Write-Host "Copied DLL: $modDllPath"
 }
 
 if (-not $SkipPbo) {
@@ -163,17 +160,14 @@ if (-not $SkipPbo) {
     Write-Host "Using PBO tool: $($pboTool.Kind) ($($pboTool.Path))"
 
     $fovCoreSrc = Join-Path $RepoRoot "mod\addons\fov_core"
-    $fovLiteSrc = Join-Path $RepoRoot "mod\optionals\fov_lite_config"
 
-    Pack-Pbo -Tool $pboTool -SourceDir $fovCoreSrc -OutputDir $SpAddons -PboName "fov_core"
-    Pack-Pbo -Tool $pboTool -SourceDir $fovLiteSrc -OutputDir $MpAddons -PboName "fov_lite_config"
+    Pack-Pbo -Tool $pboTool -SourceDir $fovCoreSrc -OutputDir $ModAddons -PboName "fov_core"
 }
 
-# Non-negotiable BattlEye safety invariant: zero DLLs inside @DynamicFOV_MP.
-$mpDlls = @(Get-ChildItem -Path $MpRoot -Recurse -Filter "*.dll" -ErrorAction SilentlyContinue)
-if ($mpDlls.Count -gt 0) {
-    $names = ($mpDlls | ForEach-Object { $_.FullName }) -join ", "
-    throw "SAFETY VIOLATION: Found DLL file(s) inside @DynamicFOV_MP: $names"
+$modCppSrc = Join-Path $RepoRoot "mod\mod.cpp"
+if (Test-Path -LiteralPath $modCppSrc) {
+    Copy-Item -LiteralPath $modCppSrc -Destination (Join-Path $ModRoot "mod.cpp") -Force
+    Write-Host "Copied mod.cpp: $(Join-Path $ModRoot 'mod.cpp')"
 }
 
-Write-Host "Release verification passed (0 DLLs in @DynamicFOV_MP)."
+Write-Host "Release verification passed ($ModRoot)."

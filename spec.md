@@ -2,15 +2,13 @@
 
 ## 1. Objective
 
-Build a dual-edition Arma 3 mod that provides real-time, HUD-safe Field of View (FOV) adjustment with independent horizontal/vertical limits and automatic scope/ADS clamping:
+Build an Arma 3 mod (`@CL_Dynamic_FOV`) that provides real-time, HUD-safe Field of View (FOV) adjustment with independent horizontal/vertical limits and automatic scope/ADS clamping:
 
-1. **Full Edition (`@DynamicFOV_SP`) — Singleplayer / Non-BattlEye:** Uses a native x64 C++ `callExtension` DLL (`dynamic_fov_x64.dll`) hooked into `Arma3_x64.exe`'s CPU-side camera frustum update via MinHook + AOB signature scanning, controlled live through CBA_A3 Addon Options and keybinds.
-2. **Lite Edition (`@DynamicFOV_MP`) — Multiplayer / BattlEye-Safe:** Pure config-only PBO (`fov_lite_config.pbo`) with **zero DLL files** in the release folder. Overrides `ViewPilot` (`initFov`, `minFov`, `maxFov`) on `CAManBase` and vehicle classes so players get wider HUD-safe FOV via native continuous zoom.
+1. **`@CL_Dynamic_FOV`:** Uses a native x64 C++ `callExtension` DLL (`dynamic_fov_x64.dll`) hooked into `Arma3_x64.exe`'s CPU-side camera frustum update via MinHook + AOB signature scanning, controlled live through CBA_A3 Addon Options and keybinds.
 
 ### Non-Negotiable Constraints
 - **Never touch `.Arma3Profile` (`fovTop`/`fovLeft`) or UI `safeZone` globals.** All 2D HUDs, ACE menus, and UI grids must remain unstretched.
 - **Never hook only the DirectX projection matrix.** Hook the engine's CPU-side `Camera` frustum/FOV write so `worldToScreen`, 3D icons, ACE interaction points, and vehicle HMDs remain aligned.
-- **Never bundle `dynamic_fov_x64.dll` inside `@DynamicFOV_MP`.** BattlEye flags unwhitelisted DLLs in loaded mod directories even if unused.
 - **Graceful fallback:** `fov_core` must ping the DLL on init and silently disable DLL calls if the DLL is absent or returns `SIG_NOT_FOUND`.
 
 ## 2. Repository Structure
@@ -47,9 +45,6 @@ arma3-dynamic-fov/
 │   │           ├── fn_syncState.sqf
 │   │           ├── fn_evaluateState.sqf
 │   │           └── fn_showToast.sqf
-│   └── optionals/
-│       └── fov_lite_config/
-│           └── config.cpp
 └── tools/
     └── build_releases.ps1
 ```
@@ -70,10 +65,11 @@ Implement standard Arma 3 x64 extension exports (`extern "C" __declspec(dllexpor
 | Command | Arguments (`argv`) | Return Value | Behavior |
 | :--- | :--- | :--- | :--- |
 | `ping` | none | `"OK:1.0.0:HOOKED"` or `"OK:1.0.0:SIG_NOT_FOUND"` | Health & hook verification check |
-| `set_config` | `[enabled, baseHFovDeg, unlockHV, vFovOverrideDeg, adsMode, adsOffsetDeg, adsFixedFovDeg, disableRmbZoom, lerpMs, dynamicLerpMs, disableMirrors, overrideMirrorDist, mirrorViewDist, overrideVehPipFov, pipFovMirrorDeg, pipFovGroundDeg, pipFovAirDeg]` | `"OK"` or `"ERR:<msg>"` | Atomically updates `FovState` config |
+| `set_config` | `[enabled, baseHFovDeg, unlockHV, vFovOverrideDeg, adsMode, adsOffsetDeg, adsFixedFovDeg, disableRmbZoom, lerpMs, dynamicLerpMs, vehiclePipMode, overrideMirrorDist, mirrorViewDist, overrideVehPipFov, pipFovMirrorDeg, pipFovGroundDeg, pipFovAirDeg]` | `"OK"` or `"ERR:<msg>"` | Atomically updates `FovState` config (`vehiclePipMode`: `0` all enabled, `1` disable mirrors only, `2` disable all vehicle PiP) |
 | `set_state` | `[mode, profileHFovDeg, dynamicOffsetDeg, zoomTempActive, safetyBypass, vehicleKind]` (also accepts 1-arg `[mode]` and 5-arg legacy form) | `"OK"` or `"ERR:<msg>"` | Updates active view mode, profile FOV, dynamic offset, `ZoomTemp`, safety bypass, and vehicle kind (`0` none, `1` ground/ship, `2` air) |
 | `set_mirrors` | `[csvLowerNames]` | `"OK"` or `"ERR:<msg>"` | Double-buffered lock-free update of vehicle mirror `renderTarget` names |
 | `get_debug` | none | `"engH,engV,curH,curV,mode,bypass,zoomTemp,updHook,pipHook"` | Diagnostic readout for Eden testing |
+| `get_pip_debug` | none | `"lastPipName,lastPipIsMirror,lastPipEngH,lastPipOutH,pipPassCount,mirrorPassCount,mirrorCsv"` | Diagnostic readout for vehicle PiP/mirror testing |
 
 ### Thread-Safe State (`fov_state.hpp`)
 - All fields shared between `RVExtensionArgs` (SQF thread) and `camera_hook.cpp` (engine main/render thread) must be `std::atomic` (or double-buffered lock-free).
@@ -82,8 +78,8 @@ Implement standard Arma 3 x64 extension exports (`extern "C" __declspec(dllexpor
 ### Hook & Smooth Lerp Logic (`camera_hook.cpp`)
 - On `DLL_PROCESS_ATTACH`, spawn a lightweight init thread (with `ping` fallback) that scans `Arma3_x64.exe`'s `.text` section using the verified `Camera::SetPerspective` (`0x140FD3FD0`) and `GScene` (`0x141A7A2E3`) AOB patterns plus optional `World::UpdateCamera` (`0x1413FA450`) and `World::CanRenderPiP` (`0x1413CC410`) patterns in `signatures.hpp`, installs the MinHook detours, and sets `hookActive = true` (`updateCameraHookActive` / `canRenderPiPHookActive` track the optional hooks).
 - Pass-level isolation via `World::UpdateCamera` (`g_cameraPass`: `0` outside/secondary pass such as `0x14155F2D6`, `1` main gameplay camera, `2` PiP RTT camera) plus `GScene->_camera` defense-in-depth eliminates mid-frame `Camera::_top` corruption and secondary-pass Hold-RMB strobe.
-- In `World::CanRenderPiP`, classify each PiP entry's `renderTarget` name against the double-buffered mirror list (`set_mirrors`) and `"mirror"`/`"zrcat"` substrings. When `disableMirrors` is enabled, return `false` to skip mirror rendering with zero GPU cost while leaving targeting pods and MFDs active.
-- During `g_cameraPass == 2` (PiP camera pass), never mutate main camera lerp state or baselines. Optionally clamp mirror `cFar`/`cFarSec`/`cFarFog`/`cFarClip` to `mirrorViewDist` and override unzoomed (`cLeft >= 0.25`) vehicle mirror/ground/air screen PiP FOV without affecting zoomed targeting pods or weapon PiP scopes.
+- In `World::CanRenderPiP`, classify each PiP entry's null-terminated `renderTarget` name (read directly from `RStringData + 0x10`) against the double-buffered mirror list (`set_mirrors`) and `"mirror"`/`"zrcat"` substrings. When `vehiclePipMode == 1`, return `false` for mirrors only; when `vehiclePipMode == 2` and `vehicleKind != 0`, return `false` for all vehicle PiP feeds for maximum FPS while keeping infantry weapon PiP scopes active. When `overrideMirrorDist` is enabled for a mirror, temporarily clamp `World::pipViewDistance` (`World + 0x175C`) before `Scene::SetVisibility` and restore it at the top of `World::UpdateCamera(..., isPiP = true)`.
+- During `g_cameraPass == 2` (PiP camera pass), never mutate main camera lerp state or baselines. Clamp mirror `cFar`/`cFarSec`/`cFarFog`/`cFarClip` to `mirrorViewDist` when enabled. Override vehicle mirror PiP FOV unconditionally when `overrideVehPipFov` is enabled, and override non-mirror ground/air screen PiP FOV when `cLeft >= 0.15` without affecting zoomed targeting pods or weapon PiP scopes.
 - On `DLL_PROCESS_DETACH` (when `lpReserved == nullptr`), cleanly disable all active hooks and uninitialize MinHook.
 - **State machine inside the hooked `Camera::SetPerspective` detour (`g_cameraPass == 1`):**
   - `mode == 0 (HIPFIRE)`: Base target is `profileHFovDeg` (clamped `[35°, 150°]`), converted in tangent space (`tanHalfH = tan(deg * 0.5)`). Vertical FOV is computed automatically (`tanHalfV = tanHalfH / aspect`, where `aspect = engLeft / engTop`) unless `unlockHV == true`. Applies `ZoomTemp` ratio only when `disableRmbZoom == false`. Base FOV is damped with `lerpMs` (`0`–`1000 ms`) and `dynamicOffsetDeg` is damped independently with `dynamicLerpMs` (`0`–`1000 ms`), measured via `std::chrono::steady_clock`.
@@ -106,9 +102,9 @@ Store the AOB byte pattern, mask, and struct field offsets in `ext/include/signa
 - **`XEH_preInit.sqf` (CBA Settings & Keybinds):**
   - **1. General:** `DFOV_enabled`, `DFOV_hFov` (`60`–`135`, default `90`), `DFOV_lerpMs` (`0`–`1000`, default `150`), `DFOV_unlockHV` (default `false`), `DFOV_vFov` (`40`–`120`, default `60`).
   - **2. Camera & Vehicle FOV** (each with a `Match Base FOV` checkbox, default `false`): Third-Person (`60`–`135`, default `90`), Ground Vehicle Cockpit (`60`–`135`, default `95`), Air Vehicle Cockpit (`60`–`135`, default `105`), UAV & Drone (`60`–`135`, default `90`).
-  - **3. Vehicle PiP & Mirrors:** `DFOV_disableMirrors` (default `false`), `DFOV_overrideMirrorDist` (default `false`), `DFOV_mirrorViewDist` (`50`–`1500` m, default `250`), `DFOV_overrideVehPipFov` (default `false`), `DFOV_pipFovMirror` (`45`–`135`, default `75`), `DFOV_pipFovGround` (`45`–`135`, default `75`), `DFOV_pipFovAir` (`45`–`135`, default `75`).
+  - **3. Vehicle PiP & Mirrors:** `DFOV_vehiclePipMode` (List: `0` All Vehicle PiP Enabled, `1` Disable Mirrors Only, `2` Disable All Vehicle PiP; default `0`), `DFOV_overrideMirrorDist` (default `false`), `DFOV_mirrorViewDist` (`50`–`1500` m, default `250`), `DFOV_overrideVehPipFov` (default `false`), `DFOV_pipFovMirror` (`45`–`135`, default `75`), `DFOV_pipFovGround` (`45`–`135`, default `75`), `DFOV_pipFovAir` (`45`–`135`, default `75`).
   - **4. Aiming & Right-Click Zoom:** `DFOV_adsMode` (List: `0` Adjust From Hipfire, `1` Fixed Aiming FOV, `2` Vanilla Engine FOV; default `0`), `DFOV_adsFovOffset` (`-30` to `30`, default `-10`), `DFOV_adsFixedFov` (`50`–`135`, default `70`), `DFOV_disableRmbZoom` (default `false`).
-  - **5. Sprint & Freelook FOV:** `DFOV_sprintKick` (`0`–`15`, default `0`), `DFOV_freelookBoost` (`0`–`15`, default `0`), `DFOV_dynamicLerpMs` (`0`–`1000`, default `250`).
+  - **5. Sprint & Freelook FOV:** `DFOV_sprintKick` (`0`–`35`, default `0`), `DFOV_freelookBoost` (`0`–`35`, default `0`), `DFOV_dynamicLerpMs` (`0`–`1000`, default `250`).
   - All CBA categories, setting titles, list labels, and keybind names omit parentheses; details and defaults live in tooltips.
   - Every setting's `onChange` callback calls `DFOV_fnc_pushConfig` and re-evaluates state immediately.
   - Register `CBA_fnc_addKeybind` entries for: Toggle Mod On/Off, Quick FOV +5°, Quick FOV -5°, each displaying a non-intrusive ~1.5s toast via `DFOV_fnc_showToast` (`CBA_fnc_notify` with `cutText` fallback).
@@ -120,16 +116,14 @@ Store the AOB byte pattern, mask, and struct field offsets in `ext/include/signa
   - `fn_onOptics.sqf` records `DFOV_isAds` / `DFOV_opticsTime` (`diag_tickTime`) and triggers immediate evaluation.
   - `fn_evaluateState.sqf` keeps `DFOV_isAds` latched cleanly across the ADS transition animation (self-healing only after `0.5s` if `cameraView` never enters `"GUNNER"`), holds `_inOptics = false` while `cameraView` is still `"EXTERNAL"` so switching from vehicle 3PP to gunner optics never causes a split-second zoom glitch, detects safety auto-bypass (Zeus display `312`, Eden `is3DEN`, Splendid Camera display `314` / `BIS_fnc_camera_cam`, Virtual Arsenal `BIS_fnc_arsenal_cam`, `visibleMap`, `BIS_fnc_cinemaBorder_shown`, or detached non-UAV `cameraOn`), resolves active profile and `vehicleKind` (`fullCrew` seat `personTurret` check keeps FFV seats treated as infantry), caches and syncs mirror `renderTarget` names via `set_mirrors`, classifies vehicle/UAV optics (non-FFV) directly as `ADS_2D` while classifying infantry optics strictly via `useModelOptics == 1 || opticsZoomInit < 0.65` (including bare weapon `modelOptics`/`opticsZoomInit` checks), debounces `inputAction "zoomTemp" > 0` by `0.12s` in hipfire, and quantizes opt-in sprint/speed + freelook offsets to `0.25°` steps. Calls `DFOV_fnc_syncState` only when state changes.
 
-### Lite / BE-Safe Optional (`mod/optionals/fov_lite_config/config.cpp`)
-- Pure config PBO with no scripts or DLLs.
-- Overrides `ViewPilot` on `CAManBase` (and optionally base vehicle classes) to widen `maxFov` (e.g., `1.25`) and adjust `initFov` (e.g., `0.90`) while leaving `fovTop`/`fovLeft` untouched.
-
 ## 5. Build & Packaging (`tools/build_releases.ps1`)
 - Compiles `ext/` in `Release x64` via CMake/MSVC.
-- Packs `fov_core` and `fov_lite_config` into PBOs (supporting `hemtt` or `AddonBuilder`).
-- Outputs two clean release folders:
-  - `release/@DynamicFOV_SP/addons/fov_core.pbo` + `release/@DynamicFOV_SP/dynamic_fov_x64.dll`
-  - `release/@DynamicFOV_MP/addons/fov_lite_config.pbo` (strictly no `.dll`)
+- Packs `fov_core` into a PBO (supporting `hemtt`, `MakePbo`, or `AddonBuilder`).
+- Outputs one clean release folder:
+  - `P:\mods\@CL_Dynamic_FOV\addons\fov_core.pbo`
+  - `P:\mods\@CL_Dynamic_FOV\dynamic_fov_x64.dll`
+  - `P:\mods\@CL_Dynamic_FOV\mod.cpp`
+- Persistent `P:\fov_core` junction points to `mod\addons\fov_core` so Mikero `pboProject` can crunch the addon directly.
 
 ## 6. AI-Assisted Signature Discovery Workflow (Populating `signatures.hpp`)
 
@@ -145,6 +139,5 @@ When locating the `Camera` frustum write in `Arma3_x64.exe` (with BattlEye disab
 
 ## 7. Acceptance Criteria
 - `ext/` compiles cleanly to `dynamic_fov_x64.dll` (x64 Release) with zero warnings on `/W4`.
-- `@DynamicFOV_SP` loads in Eden Editor (no-BE), responds `OK:1.0.0:HOOKED` to `ping`, updates FOV live from CBA Addon Options without stretching the 2D HUD, smoothly lerps on 1x ADS, and snaps cleanly to vanilla FOV on 2D scopes.
-- `@DynamicFOV_MP` contains zero `.dll` files and loads cleanly with BattlEye enabled.
+- `@CL_Dynamic_FOV` loads in Eden Editor, responds `OK:1.0.0:HOOKED` to `ping`, updates FOV live from CBA Addon Options without stretching the 2D HUD, smoothly lerps on 1x ADS, and snaps cleanly to vanilla FOV on 2D scopes.
 - Running `fov_core` without the DLL produces zero script errors.

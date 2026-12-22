@@ -5,7 +5,7 @@ class CfgPatches {
         units[] = {};
         weapons[] = {};
         requiredVersion = 2.10;
-        requiredAddons[] = {"CBA_Main"};
+        requiredAddons[] = {"cba_main"};
         version = "1.0.0";
         versionStr = "1.0.0";
         versionAr[] = {1, 0, 0};
