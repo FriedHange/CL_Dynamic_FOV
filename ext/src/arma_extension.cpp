@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string_view>
 
 namespace {
@@ -103,10 +104,21 @@ bool parseIntArg(const char* raw, int& out) noexcept {
 
     char* endPtr = nullptr;
     const long value = std::strtol(buf, &endPtr, 10);
-    if (endPtr == buf || (endPtr != nullptr && *endPtr != '\0')) {
+    if (endPtr != buf && endPtr != nullptr && *endPtr == '\0') {
+        out = static_cast<int>(value);
+        return true;
+    }
+
+    // Also accept integral float strings (e.g. "0.0", "1.0") emitted by SQF.
+    endPtr = nullptr;
+    const float fval = std::strtof(buf, &endPtr);
+    if (endPtr == buf || (endPtr != nullptr && *endPtr != '\0') || !std::isfinite(fval) ||
+        std::trunc(fval) != fval ||
+        fval < static_cast<float>(std::numeric_limits<int>::min()) ||
+        fval > static_cast<float>(std::numeric_limits<int>::max())) {
         return false;
     }
-    out = static_cast<int>(value);
+    out = static_cast<int>(fval);
     return true;
 }
 

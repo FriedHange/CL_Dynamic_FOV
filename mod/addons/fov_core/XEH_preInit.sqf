@@ -34,6 +34,16 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
 ] call CBA_fnc_addSetting;
 
 [
+    "DFOV_disableInArsenal",
+    "CHECKBOX",
+    ["Disable in Virtual Arsenal & Eden", "Suspend Dynamic FOV while Virtual Arsenal, ACE Arsenal, or Eden Editor is open. Resumes automatically on close or in Arsenal Try mode."],
+    _catGeneral,
+    true,
+    0,
+    _onSettingChanged
+] call CBA_fnc_addSetting;
+
+[
     "DFOV_hFov",
     "SLIDER",
     ["Base Horizontal FOV", "Main horizontal field of view in degrees, from 60 to 135. Default is 90. Used for first-person infantry and any view set to Match Base FOV."],
@@ -306,14 +316,20 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
     "DFOV_toggleEnabled",
     ["Toggle Mod On/Off", "Enable or disable Dynamic FOV immediately for instant A/B comparison against vanilla FOV."],
     {
-        if (!DFOV_dllReady) exitWith {};
+        if (!(missionNamespace getVariable ["DFOV_dllReady", false])) exitWith {
+            ["Dynamic FOV: Extension unavailable"] call DFOV_fnc_showToast;
+            false
+        };
         private _next = !(missionNamespace getVariable ["DFOV_enabled", true]);
+        if (!isNil "CBA_settings_fnc_set") then {
+            ["DFOV_enabled", _next, 0, "client"] call CBA_settings_fnc_set;
+        };
         DFOV_enabled = _next;
-        ["DFOV_enabled", _next, 0, "client"] call CBA_settings_fnc_set;
         [] call DFOV_fnc_pushConfig;
         DFOV_lastState = [];
         [] call DFOV_fnc_evaluateState;
         [if (_next) then { "Dynamic FOV: ON" } else { "Dynamic FOV: OFF" }] call DFOV_fnc_showToast;
+        true
     },
     {},
     [0, [false, false, false]]
@@ -324,14 +340,20 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
     "DFOV_quickFovUp",
     ["Quick FOV +5°", "Increase Base Horizontal FOV by 5 degrees, up to 135 degrees."],
     {
-        if (!DFOV_dllReady) exitWith {};
+        if (!(missionNamespace getVariable ["DFOV_dllReady", false])) exitWith {
+            ["Dynamic FOV: Extension unavailable"] call DFOV_fnc_showToast;
+            false
+        };
         private _next = ((missionNamespace getVariable ["DFOV_hFov", 90]) + 5) min 135;
+        if (!isNil "CBA_settings_fnc_set") then {
+            ["DFOV_hFov", _next, 0, "client"] call CBA_settings_fnc_set;
+        };
         DFOV_hFov = _next;
-        ["DFOV_hFov", _next, 0, "client"] call CBA_settings_fnc_set;
         [] call DFOV_fnc_pushConfig;
         DFOV_lastState = [];
         [] call DFOV_fnc_evaluateState;
         [format ["FOV: %1°", round _next]] call DFOV_fnc_showToast;
+        true
     },
     {},
     [0, [false, false, false]]
@@ -342,14 +364,20 @@ private _catDynamic = ["Dynamic FOV", "5. Sprint & Freelook FOV"];
     "DFOV_quickFovDown",
     ["Quick FOV -5°", "Decrease Base Horizontal FOV by 5 degrees, down to 60 degrees."],
     {
-        if (!DFOV_dllReady) exitWith {};
+        if (!(missionNamespace getVariable ["DFOV_dllReady", false])) exitWith {
+            ["Dynamic FOV: Extension unavailable"] call DFOV_fnc_showToast;
+            false
+        };
         private _next = ((missionNamespace getVariable ["DFOV_hFov", 90]) - 5) max 60;
+        if (!isNil "CBA_settings_fnc_set") then {
+            ["DFOV_hFov", _next, 0, "client"] call CBA_settings_fnc_set;
+        };
         DFOV_hFov = _next;
-        ["DFOV_hFov", _next, 0, "client"] call CBA_settings_fnc_set;
         [] call DFOV_fnc_pushConfig;
         DFOV_lastState = [];
         [] call DFOV_fnc_evaluateState;
         [format ["FOV: %1°", round _next]] call DFOV_fnc_showToast;
+        true
     },
     {},
     [0, [false, false, false]]

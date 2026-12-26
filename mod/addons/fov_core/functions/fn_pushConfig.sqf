@@ -21,4 +21,14 @@ private _args = [
     missionNamespace getVariable ["DFOV_pipFovAir", 75]
 ];
 
-"dynamic_fov" callExtension ["set_config", _args];
+private _response = "dynamic_fov" callExtension ["set_config", _args];
+_response params [["_res", "", [""]], ["_returnCode", -1, [0]], ["_errorCode", -1, [0]]];
+if (_errorCode isNotEqualTo 0 || {_returnCode isNotEqualTo 0}) then {
+    diag_log format [
+        "[DFOV] set_config failed (res=%1, rc=%2, err=%3, args=%4).",
+        _res,
+        _returnCode,
+        _errorCode,
+        _args
+    ];
+};

@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <mutex>
 #include <string_view>
-#include <thread>
 
 namespace dfov {
 namespace {
@@ -46,13 +45,12 @@ using WorldUpdateCameraFn = float(__fastcall*)(void* world,
 using WorldCanRenderPiPFn = bool(__fastcall*)(void* world, void* mainCam, void* pipEntry);
 
 std::atomic<HMODULE> g_selfModule{nullptr};
-std::atomic<bool> g_initAttempted{false};
+std::once_flag g_initOnce;
 std::atomic<bool> g_mhInitialized{false};
 std::atomic<bool> g_shutdownRequested{false};
 std::atomic<std::uintptr_t> g_sceneGlobalPtr{0};
 std::atomic<std::ptrdiff_t> g_sceneCameraOffset{sigs::kDefaultSceneCameraOffset};
 std::mutex g_lifecycleMutex;
-std::thread g_initThread;
 
 CameraSetPerspectiveFn g_originalCameraSetPerspective = nullptr;
 WorldUpdateCameraFn g_originalWorldUpdateCamera = nullptr;
@@ -576,30 +574,7 @@ HMODULE getSelfModule() noexcept {
     return g_selfModule.load(std::memory_order_acquire);
 }
 
-bool ensureHookInitialized(HMODULE selfModule) noexcept {
-    if (selfModule != nullptr) {
-        setSelfModule(selfModule);
-    } else {
-        selfModule = getSelfModule();
-    }
-
-    if (g_shutdownRequested.load(std::memory_order_acquire)) {
-        return false;
-    }
-
-    if (g_initAttempted.load(std::memory_order_acquire)) {
-        return isHookActive();
-    }
-
-    std::lock_guard<std::mutex> lock(g_lifecycleMutex);
-    if (g_shutdownRequested.load(std::memory_order_acquire)) {
-        return false;
-    }
-    if (g_initAttempted.load(std::memory_order_relaxed)) {
-        return isHookActive();
-    }
-    g_initAttempted.store(true, std::memory_order_release);
-
+void initializeHooksLocked(HMODULE selfModule) noexcept {
     auto& state = getFovState();
     state.hookActive.store(false, std::memory_order_release);
 
@@ -608,25 +583,25 @@ bool ensureHookInitialized(HMODULE selfModule) noexcept {
     try {
         sigConfig = sigs::loadSignatureConfig(selfModule);
         if (sigConfig.isPlaceholder()) {
-            return false;
+            return;
         }
         parsed = parsePattern(sigConfig.pattern, sigConfig.mask);
     } catch (...) {
-        return false;
+        return;
     }
 
     if (!parsed.has_value()) {
-        return false;
+        return;
     }
 
     HMODULE gameModule = GetModuleHandleA(nullptr);
     if (gameModule == nullptr) {
-        return false;
+        return;
     }
 
     const ScanResult scan = scanModuleTextSection(gameModule, *parsed);
     if (scan.matchCount != 1 || scan.address == 0) {
-        return false;
+        return;
     }
 
     // Resolve GScene global pointer for main-camera filtering (optional; non-fatal if absent).
@@ -659,7 +634,7 @@ bool ensureHookInitialized(HMODULE selfModule) noexcept {
 
     if (MH_Initialize() != MH_OK) {
         g_sceneGlobalPtr.store(0, std::memory_order_release);
-        return false;
+        return;
     }
     g_mhInitialized.store(true, std::memory_order_release);
 
@@ -670,7 +645,7 @@ bool ensureHookInitialized(HMODULE selfModule) noexcept {
         MH_Uninitialize();
         g_mhInitialized.store(false, std::memory_order_release);
         g_sceneGlobalPtr.store(0, std::memory_order_release);
-        return false;
+        return;
     }
 
     g_originalCameraSetPerspective = reinterpret_cast<CameraSetPerspectiveFn>(originalPtr);
@@ -683,7 +658,7 @@ bool ensureHookInitialized(HMODULE selfModule) noexcept {
         MH_Uninitialize();
         g_mhInitialized.store(false, std::memory_order_release);
         g_sceneGlobalPtr.store(0, std::memory_order_release);
-        return false;
+        return;
     }
 
     state.hookActive.store(true, std::memory_order_release);
@@ -751,37 +726,32 @@ bool ensureHookInitialized(HMODULE selfModule) noexcept {
     } catch (...) {
         state.canRenderPiPHookActive.store(false, std::memory_order_release);
     }
-
-    return true;
 }
 
-void startHookInitAsync(HMODULE selfModule) noexcept {
-    setSelfModule(selfModule);
-    try {
-        std::lock_guard<std::mutex> lock(g_lifecycleMutex);
-        if (!g_initThread.joinable() && !g_initAttempted.load(std::memory_order_relaxed)) {
-            g_initThread = std::thread([selfModule]() noexcept {
-                (void)ensureHookInitialized(selfModule);
-            });
-        }
-    } catch (...) {
-        // Fallback: ping will invoke ensureHookInitialized synchronously.
+bool ensureHookInitialized(HMODULE selfModule) noexcept {
+    if (selfModule != nullptr) {
+        setSelfModule(selfModule);
+    } else {
+        selfModule = getSelfModule();
     }
+
+    if (g_shutdownRequested.load(std::memory_order_acquire)) {
+        return false;
+    }
+
+    std::call_once(g_initOnce, [selfModule]() noexcept {
+        std::lock_guard<std::mutex> lock(g_lifecycleMutex);
+        if (g_shutdownRequested.load(std::memory_order_acquire)) {
+            return;
+        }
+        initializeHooksLocked(selfModule);
+    });
+
+    return isHookActive();
 }
 
 void shutdownHook() noexcept {
     g_shutdownRequested.store(true, std::memory_order_release);
-
-    std::thread threadToJoin;
-    {
-        std::lock_guard<std::mutex> lock(g_lifecycleMutex);
-        if (g_initThread.joinable()) {
-            threadToJoin = std::move(g_initThread);
-        }
-    }
-    if (threadToJoin.joinable()) {
-        threadToJoin.join();
-    }
 
     std::lock_guard<std::mutex> lock(g_lifecycleMutex);
     auto& state = getFovState();
